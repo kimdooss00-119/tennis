@@ -73,6 +73,16 @@
   .install .how{color:var(--sub);font-size:13px;margin-top:4px}
   .install .close{position:absolute;top:6px;right:6px;border:0;background:none;font-size:18px;color:var(--sub);width:36px;height:36px}
   .install .go{margin-top:8px;border:0;border-radius:10px;background:var(--primary);color:#fff;padding:9px 14px;font:inherit;font-weight:700}
+  .ct{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:8px;white-space:nowrap}
+  .ct.in{background:#e8e4f7;color:#5b3fa8}.ct.out{background:#e3f2e7;color:#1f6f43}
+  .cno{font-size:14px;color:var(--ink);font-weight:600;margin-top:4px}
+  .gh .cl{font-size:13px;font-weight:800;background:#fff;color:#c8402f;padding:3px 9px;border-radius:20px;white-space:nowrap}
+  .gh .pills{display:flex;flex-direction:column;align-items:flex-end;gap:5px}
+  .badge.closed{background:#fde4e0;color:#c8402f;font-weight:700}
+  .closebtn{width:100%;margin-top:8px;border:1px solid var(--ink);background:#fff;color:var(--ink);border-radius:12px;padding:11px;font:inherit;font-weight:700}
+  .closebtn.re{border-color:var(--line);color:var(--sub);font-weight:600}
+  .join:disabled{background:#e6e9e5;color:var(--sub)}
+  .note{font-size:13px;color:var(--sub);text-align:center;margin-top:8px}
   .count{margin:10px 0 6px;font-size:15px;display:flex;justify-content:space-between;align-items:center;gap:8px}
   .count b{font-size:22px}
   .count small{color:var(--sub)}
@@ -169,6 +179,12 @@
           <label class="check"><input type="checkbox" name="saveFav" checked> 즐겨찾기에 저장</label>
         </div>
         <input name="placeAddr" id="placeAddr" placeholder="주소 (예: 서울 송파구 올림픽로 424)" style="margin-top:6px">
+        <div class="two" style="margin-top:6px">
+          <select name="courtType" id="courtType" required>
+            <option value="">실내/실외 선택</option><option value="outdoor">실외 코트</option><option value="indoor">실내 코트</option>
+          </select>
+          <input name="courtNo" placeholder="코트 번호 (예: 3, A)" maxlength="20">
+        </div>
       </div>
       <div class="two">
         <label class="f"><span>최소 참석인원</span><input type="number" name="required" min="1" inputmode="numeric" required></label>
@@ -195,6 +211,9 @@
       <form id="placeForm" class="placeform">
         <input name="name" placeholder="구장 이름 (예: 올림픽공원 테니스장)" required maxlength="40">
         <input name="address" placeholder="주소 (예: 서울 송파구 올림픽로 424)" maxlength="80">
+        <select name="courtType" required>
+          <option value="">실내/실외 선택</option><option value="outdoor">실외 코트</option><option value="indoor">실내 코트</option>
+        </select>
         <button type="submit">즐겨찾기에 추가</button>
       </form>
       <ul class="plist" id="placeList"></ul>
@@ -272,7 +291,14 @@ const fmtTime = t => t ? parseInt(t, 10) + "시" : "";
 const mapUrl = q => "https://map.naver.com/p/search/" + encodeURIComponent(q);
 // 1/n 코트비: 100원 단위로 올림
 // 최소 인원(기본 4명)보다 적으면 최소 인원으로, 그 이상이면 참석자 수로 나눔
-const feeBase = g => Math.max(Object.keys(g.attendees || {}).length, Number(g.required) || DEFAULT_MIN);
+// 인원 마감 후에는 마감된 참석자 수로 나눔
+const feeBase = g => {
+  const n = Object.keys(g.attendees || {}).length;
+  if (g.closed && n) return n;
+  return Math.max(n, Number(g.required) || DEFAULT_MIN);
+};
+const feeLabel = g => `${g.closed ? "마감 " : ""}${feeBase(g)}명 기준`;
+const ctTag = t => t === "indoor" ? `<span class="ct in">실내</span>` : t === "outdoor" ? `<span class="ct out">실외</span>` : "";
 const perPerson = (total, n) => n ? Math.ceil(Number(total) / n / 100) * 100 : 0;
 const myKey = () => `${me.gender}|${me.name.trim()}`;
 
@@ -314,7 +340,7 @@ function gameCard(g, past = false) {
   const list = attendeesOf(g);
   const men = list.filter(a => a.gender === "M"), women = list.filter(a => a.gender === "F");
   const n = list.length, req = Number(g.required) || DEFAULT_MIN;
-  const status = n >= req ? `<span class="badge ok">인원 충족</span>` : `<span class="badge">${req - n}명 더 필요</span>`;
+  const status = g.closed ? `<span class="badge closed">마감</span>` : n >= req ? `<span class="badge ok">인원 충족</span>` : `<span class="badge">${req - n}명 더 필요</span>`;
   const mine = me.name.trim() && g.attendees ? g.attendees[myKey()] : null;
   const joined = !!mine, manage = canManage(g);
   const paidN = list.filter(a => a.paid).length;
@@ -335,15 +361,19 @@ function gameCard(g, past = false) {
         <div class="tm">${fmtTime(g.timeStart)}${g.timeEnd ? " ~ " + fmtTime(g.timeEnd) : ""}</div>
         ${joined ? `<span class="mine">✓ 내가 참석</span>` : ""}
       </div>
-      ${team ? `<span class="tp">${team}팀 근무</span>` : ""}
+      <div class="pills">
+        ${team ? `<span class="tp">${team}팀 근무</span>` : ""}
+        ${g.closed ? `<span class="cl">인원 마감</span>` : ""}
+      </div>
     </div>
     <div class="gb">
-    <div class="place">📍 ${esc(g.place)} <a class="nv" href="${esc(mapUrl(g.place))}" target="_blank" rel="noopener">네이버 지도</a></div>
+    <div class="place">📍 ${esc(g.place)} ${ctTag(g.courtType)} <a class="nv" href="${esc(mapUrl(g.place))}" target="_blank" rel="noopener">네이버 지도</a></div>
+    ${g.courtNo ? `<div class="cno">🎾 코트 ${esc(g.courtNo)}</div>` : ""}
     ${g.placeAddress ? `<div class="addr"><span>${esc(g.placeAddress)}</span><button data-act="copy" data-msg="주소를 복사했어요" data-text="${esc(g.placeAddress)}">주소 복사</button></div>` : ""}
     <div class="count"><span>참석 <b>${n}</b> / ${req}명 <small>(남 ${men.length} · 여 ${women.length})</small> ${past ? "" : status}</span>${past ? "" : `<button class="share" data-act="share" data-id="${g.id}">카톡 공유</button>`}</div>
     <div class="row"><span class="lbl" style="color:var(--m)">남</span><div class="chips">${chips(men)}</div></div>
     <div class="row"><span class="lbl" style="color:var(--f)">여</span><div class="chips">${chips(women)}</div></div>
-    <div class="fee">코트비 총 ${won(g.totalFee)} → <b>1인당 ${won(perPerson(g.totalFee, feeBase(g)))}</b> <small style="color:var(--sub)">(${feeBase(g)}명 기준)</small>
+    <div class="fee">코트비 총 ${won(g.totalFee)} → <b>1인당 ${won(perPerson(g.totalFee, feeBase(g)))}</b> <small style="color:var(--sub);white-space:nowrap">(${feeLabel(g)})</small>
       ${n ? `<div class="paycnt">입금 ${paidN} / ${n}명${manage ? " · 이름을 누르면 입금 확인 표시" : ""}</div>` : ""}</div>
     <div class="bank">💳 ${esc(g.bookerName)} · ${esc(g.bank)} ${esc(g.account)}
       <button data-act="copy" data-text="${esc(`${g.bank} ${g.account}`)}">복사</button></div>
@@ -352,9 +382,14 @@ function gameCard(g, past = false) {
     ${joined
       ? `<div class="btns">
            <button class="pay ${mine.paid ? "done" : ""}" data-act="paid" data-id="${g.id}" data-key="${esc(myKey())}">${mine.paid ? "입금완료 ✓" : "💸 입금했어요"}</button>
-           ${past ? "" : `<button class="join cancel" data-act="leave" data-id="${g.id}">참석 취소</button>`}
-         </div>`
-      : past ? "" : `<button class="join" data-act="join" data-id="${g.id}">참석하기</button>`}
+           ${past || g.closed ? "" : `<button class="join cancel" data-act="leave" data-id="${g.id}">참석 취소</button>`}
+         </div>
+         ${g.closed && !past ? `<div class="note">인원이 마감됐어요. 참석 취소는 게임을 올린 사람에게 말해 주세요.</div>` : ""}`
+      : past ? "" : g.closed ? `<button class="join" disabled>인원이 마감됐어요</button>`
+      : `<button class="join" data-act="join" data-id="${g.id}">참석하기</button>`}
+    ${manage && !past ? (g.closed
+      ? `<button class="closebtn re" data-act="reopen" data-id="${g.id}">마감 풀기</button>`
+      : `<button class="closebtn" data-act="close" data-id="${g.id}">🔒 인원 마감하기</button>`) : ""}
     ${manage ? `<button class="del" data-act="delgame" data-id="${g.id}">게임 삭제</button>` : ""}
     </div>
   </article>`;
@@ -394,6 +429,8 @@ document.addEventListener("click", async e => {
   const act = b.dataset.act, ref = b.dataset.id ? doc(db, "games", b.dataset.id) : null;
   try {
     if (act === "join") {
+      const g0 = games.find(x => x.id === b.dataset.id);
+      if (g0 && g0.closed) { toast("인원이 마감됐어요"); return; }
       if (!me.name.trim()) { toast("먼저 위에 이름을 입력해 주세요"); nameInput.focus(); return; }
       b.disabled = true;
       await updateDoc(ref, new FieldPath("attendees", myKey()), { name: me.name.trim(), gender: me.gender, at: Date.now() });
@@ -414,6 +451,18 @@ document.addEventListener("click", async e => {
     } else if (act === "kick") {
       if (!confirm(`${b.dataset.key.split("|")[1]} 님을 참석자에서 뺄까요?`)) return;
       await updateDoc(ref, new FieldPath("attendees", b.dataset.key), deleteField());
+    } else if (act === "close") {
+      const g = games.find(x => x.id === b.dataset.id); if (!g) return;
+      const n = Object.keys(g.attendees || {}).length;
+      if (!n) { toast("참석자가 없어서 마감할 수 없어요"); return; }
+      if (!confirm(`지금 참석자 ${n}명으로 마감할까요?\n코트비는 ${n}명 기준 1인당 ${won(perPerson(g.totalFee, n))}이 돼요.`)) return;
+      await updateDoc(ref, new FieldPath("closed"), true);
+      await updateDoc(ref, new FieldPath("closedAt"), Date.now());
+      toast("인원을 마감했어요 🔒");
+    } else if (act === "reopen") {
+      if (!confirm("마감을 풀고 다시 참석을 받을까요?")) return;
+      await updateDoc(ref, new FieldPath("closed"), false);
+      toast("마감을 풀었어요");
     } else if (act === "delgame") {
       if (!confirm("이 게임을 삭제할까요? 참석 기록도 함께 지워져요.")) return;
       await deleteDoc(ref);
@@ -440,9 +489,19 @@ function shareText(g) {
   const men = list.filter(a => a.gender === "M").length;
   const time = `${fmtTime(g.timeStart)}${g.timeEnd ? "~" + fmtTime(g.timeEnd) : ""}`;
   const link = location.origin + location.pathname + "#game-" + g.id;
+  const where = `${g.place}${g.courtType ? (g.courtType === "indoor" ? " (실내)" : " (실외)") : ""}${g.courtNo ? " 코트 " + g.courtNo : ""}`;
+  const fee = `1인당 ${won(perPerson(g.totalFee, feeBase(g)))} (${feeLabel(g)})`;
+  if (g.closed) {
+    return [
+      `🔒 [인원 마감] ${fmtDate(g.date)} [${teamOf(g.date)}팀 근무] ${time} ${where}`,
+      `참석 ${n}명: ${list.map(a => a.name).join(", ")}`,
+      `${fee} → ${g.bank} ${g.account} (${g.bookerName})`,
+      `입금 확인 👉 ${link}`
+    ].join("\n");
+  }
   return [
-    `🎾 ${fmtDate(g.date)} [${teamOf(g.date)}팀 근무] ${time} ${g.place}`,
-    `최소 ${Number(g.required) || DEFAULT_MIN}명 · ` + (n ? `현재 ${n}명 참석 (남${men}·여${n - men})` : `아직 참석자가 없어요`) + ` · 1인당 ${won(perPerson(g.totalFee, feeBase(g)))} (${feeBase(g)}명 기준)`,
+    `🎾 ${fmtDate(g.date)} [${teamOf(g.date)}팀 근무] ${time} ${where}`,
+    `최소 ${Number(g.required) || DEFAULT_MIN}명 · ` + (n ? `현재 ${n}명 참석 (남${men}·여${n - men})` : `아직 참석자가 없어요`) + ` · ${fee}`,
     `참석 체크 👉 ${link}`
   ].join("\n");
 }
@@ -475,12 +534,13 @@ function renderPlaces() {
   $("#placeNewWrap").hidden = sel.value !== "__new";
   if (sel.value !== cur) fillAddr();
   $("#placeList").innerHTML = places.length
-    ? places.map(p => `<li><span>📍 ${esc(p.name)}${p.address ? `<span class="pa">${esc(p.address)}</span>` : ""}</span><button data-pid="${p.id}">삭제</button></li>`).join("")
+    ? places.map(p => `<li><span>📍 ${esc(p.name)} ${ctTag(p.courtType)}${p.address ? `<span class="pa">${esc(p.address)}</span>` : ""}</span><button data-pid="${p.id}">삭제</button></li>`).join("")
     : `<li><span style="color:var(--sub)">등록된 장소가 없어요</span></li>`;
 }
 function fillAddr() {
   const p = places.find(x => x.name === $("#placeSel").value);
   $("#placeAddr").value = p ? (p.address || "") : "";
+  $("#courtType").value = p ? (p.courtType || "") : "";
 }
 $("#placeSel").addEventListener("change", () => { $("#placeNewWrap").hidden = $("#placeSel").value !== "__new"; fillAddr(); });
 onSnapshot(query(collection(db, "places"), orderBy("name")), snap => {
@@ -489,10 +549,10 @@ onSnapshot(query(collection(db, "places"), orderBy("name")), snap => {
 });
 $("#placeForm").addEventListener("submit", async e => {
   e.preventDefault();
-  const name = e.target.elements.name.value.trim(), address = e.target.elements.address.value.trim();
+  const name = e.target.elements.name.value.trim(), address = e.target.elements.address.value.trim(), courtType = e.target.elements.courtType.value;
   if (!name) return;
   if (places.some(p => p.name === name)) return toast("이미 있는 장소예요");
-  await addDoc(collection(db, "places"), { name, address, createdAt: serverTimestamp() });
+  await addDoc(collection(db, "places"), { name, address, courtType, createdAt: serverTimestamp() });
   e.target.reset(); toast("장소를 추가했어요");
 });
 $("#placeList").addEventListener("click", async e => {
@@ -523,7 +583,7 @@ form.addEventListener("submit", async e => {
   try {
     const placeAddress = el.placeAddr.value.trim();
     if (isNew && el.saveFav.checked && !places.some(p => p.name === place))
-      await addDoc(collection(db, "places"), { name: place, address: placeAddress, createdAt: serverTimestamp() });
+      await addDoc(collection(db, "places"), { name: place, address: placeAddress, courtType: el.courtType.value, createdAt: serverTimestamp() });
     const attendees = {};
     if (el.bookerJoin.checked) {   // 예약자는 코트비를 이미 냈으니 입금완료로 자동 표시 (나중에 눌러서 바꿀 수 있음)
       const bg = el.bookerGender.value, bn = el.bookerName.value.trim();
@@ -531,7 +591,7 @@ form.addEventListener("submit", async e => {
     }
     const booker = { bookerName: el.bookerName.value.trim(), bank: el.bank.value.trim(), account: el.account.value.trim() };
     await addDoc(collection(db, "games"), {
-      date: el.date.value, timeStart: el.timeStart.value, timeEnd: el.timeEnd.value, place, placeAddress,
+      date: el.date.value, timeStart: el.timeStart.value, timeEnd: el.timeEnd.value, place, placeAddress, courtType: el.courtType.value, courtNo: el.courtNo.value.trim(), closed: false,
       required: Number(el.required.value) || DEFAULT_MIN, totalFee: Number(el.totalFee.value),
       ...booker, memo: el.memo.value.trim(), attendees,
       createdBy: me.name.trim() || booker.bookerName, creatorDevice: deviceId, createdAt: serverTimestamp()
