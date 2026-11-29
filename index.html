@@ -129,13 +129,6 @@
 </header>
 
 <main>
-  <div class="install" id="installBox" hidden>
-    <button class="close" id="installClose" aria-label="닫기">✕</button>
-    <b id="installMsg"></b>
-    <div class="how" id="installHow"></div>
-    <button class="go" id="installGo" hidden>홈 화면에 설치하기</button>
-  </div>
-
   <section class="card">
     <div class="me">
       <label for="myName">내 이름</label>
@@ -145,7 +138,6 @@
         <button data-g="F">여</button>
       </div>
     </div>
-    <button class="push" id="pushBtn">🔔 새 게임 알림 받기</button>
   </section>
 
   <nav id="tabs">
@@ -217,8 +209,6 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getFirestore, collection, addDoc, doc, setDoc, updateDoc, deleteDoc, onSnapshot,
          query, orderBy, serverTimestamp, deleteField, FieldPath }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { getMessaging, getToken, isSupported }
-  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
 
 /* ===== ① 여기만 바꾸세요 ===== */
 const firebaseConfig = {
@@ -230,7 +220,6 @@ const firebaseConfig = {
   appId: "1:565279974354:web:d88e95aaec146a54265e0b",
   measurementId: "G-QJ8NXCD0GK"
 };
-const VAPID_KEY = "BB-Dci-yQ_8aujxdNfOUh9rWekpyKnWMPfTQIOfCg0Sfql7zSANJxPSyjsdVfvO-BtMcGr5LQamqnpyngkPtRho";
 const ADMIN_PIN = "0000";   // 총무 비밀번호
 
 // 교대 근무: 기준일에 1팀 근무, 이후 순서대로 순환
@@ -238,9 +227,7 @@ const SHIFT_START = "2026-12-01";   // 1팀 근무 시작일
 const SHIFT_TEAMS = 3;              // 팀 수
 const SHIFT_DAYS = 1;               // 한 팀이 연속으로 근무하는 날 수 (하루씩 바뀌면 1)
 
-// 설치 안내 문구 (자유롭게 바꾸세요)
 const DEFAULT_MIN = 4;   // 기본 최소 참석인원
-const INSTALL_MSG = "홈 화면에 설치하면 새로운 게임이 있을 때 알림을 받을 수 있어요";
 /* ============================ */
 
 const app = initializeApp(firebaseConfig);
@@ -556,57 +543,6 @@ form.addEventListener("submit", async e => {
   btn.disabled = false;
 });
 
-/* ----- 푸시 알림 ----- */
-const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
-const isStandalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-function renderPush() {
-  const on = store.get("pushOn", false) && "Notification" in window && Notification.permission === "granted";
-  const b = $("#pushBtn");
-  b.classList.toggle("done", on);
-  b.textContent = on ? "🔔 새 게임 알림 받는 중" : "🔔 새 게임 알림 받기";
-}
-async function registerPush(silent) {
-  if (isIOS && !isStandalone) { if (!silent) toast("아이폰은 사파리 공유 버튼 → '홈 화면에 추가' 후, 홈 화면 아이콘으로 열어서 눌러 주세요"); return; }
-  if (!("Notification" in window) || !("serviceWorker" in navigator) || !(await isSupported())) {
-    if (!silent) toast("이 브라우저는 알림을 지원하지 않아요"); return;
-  }
-  if (!silent) {
-    const perm = await Notification.requestPermission();
-    if (perm !== "granted") { toast("알림이 허용되지 않았어요. 휴대폰 설정에서 허용해 주세요"); return; }
-  } else if (Notification.permission !== "granted") return;
-  const reg = await navigator.serviceWorker.register("./firebase-messaging-sw.js", { scope: "./" });
-  await navigator.serviceWorker.ready;
-  const token = await getToken(getMessaging(app), { vapidKey: VAPID_KEY, serviceWorkerRegistration: reg });
-  if (!token) throw new Error("토큰을 받지 못했어요");
-  await setDoc(doc(db, "tokens", token), { name: me.name.trim(), updatedAt: serverTimestamp() });
-  store.set("pushOn", true); renderPush();
-  if (!silent) toast("알림 설정 완료! 새 게임이 올라오면 알려드릴게요");
-}
-$("#pushBtn").addEventListener("click", () => registerPush(false).catch(err => toast("알림 설정 실패: " + err.message)));
-if (store.get("pushOn", false)) registerPush(true).catch(() => {});   // 토큰 갱신
-/* ----- 홈 화면 설치 안내 ----- */
-let installEvt = null;
-const inKakao = /KAKAOTALK/i.test(navigator.userAgent);
-function renderInstall() {
-  const box = $("#installBox");
-  if (isStandalone || store.get("installHide", false)) { box.hidden = true; return; }
-  $("#installMsg").textContent = INSTALL_MSG;
-  $("#installHow").textContent = inKakao
-    ? "카톡에서 열었다면: 오른쪽 아래 ⋯ → '다른 브라우저로 열기' 후 설치해 주세요"
-    : isIOS ? "사파리 아래쪽 공유 버튼(□↑) → '홈 화면에 추가'"
-    : "브라우저 메뉴(⋮) → '홈 화면에 추가' 또는 '앱 설치'";
-  $("#installGo").hidden = !installEvt;
-  box.hidden = false;
-}
-window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; renderInstall(); });
-$("#installGo").addEventListener("click", async () => {
-  if (!installEvt) return;
-  installEvt.prompt(); await installEvt.userChoice; installEvt = null; renderInstall();
-});
-$("#installClose").addEventListener("click", () => { store.set("installHide", true); renderInstall(); });
-renderInstall();
-
-renderPush();
 renderAdmin();
 </script>
 </body>
