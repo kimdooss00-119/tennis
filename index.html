@@ -495,26 +495,12 @@ document.addEventListener("click", async e => {
 });
 
 /* ----- 카톡 공유 ----- */
+// 카톡 공유 문구 (자유롭게 바꾸세요)
+const SHARE_MSG_NEW = "새 게임이 등록되었습니다. 링크를 눌러 확인해보세요";
+const SHARE_MSG_CLOSED = "인원이 마감되었습니다. 링크를 눌러 확인해보세요";
 function shareText(g) {
-  const list = attendeesOf(g), n = list.length;
-  const men = list.filter(a => a.gender === "M").length;
-  const time = `${fmtTime(g.timeStart)}${g.timeEnd ? "~" + fmtTime(g.timeEnd) : ""}`;
   const link = location.origin + location.pathname + "#game-" + g.id;
-  const where = `${g.place}${g.courtType ? (g.courtType === "indoor" ? " (실내)" : " (실외)") : ""}${g.courtNo ? " 코트 " + g.courtNo : ""}`;
-  const fee = `1인당 ${won(perPerson(g.totalFee, n || 1))} (${n}명)`;
-  if (g.closed) {
-    return [
-      `🔒 [인원 마감] ${fmtDate(g.date)} [${teamOf(g.date)}팀 근무] ${time} ${where}`,
-      `참석 ${n}명: ${list.map(a => a.name).join(", ")}`,
-      `${fee} → ${g.bank} ${g.account} (${g.bookerName})`,
-      `입금 확인 👉 ${link}`
-    ].join("\n");
-  }
-  return [
-    `🎾 ${fmtDate(g.date)} [${teamOf(g.date)}팀 근무] ${time} ${where}`,
-    `최소 ${Number(g.required) || DEFAULT_MIN}명 · ` + (n ? `현재 ${n}명 참석 (남${men}·여${n - men})` : `아직 참석자가 없어요`) + ` · 코트비 총 ${won(g.totalFee)}`,
-    `참석 체크 👉 ${link}`
-  ].join("\n");
+  return `${g.closed ? SHARE_MSG_CLOSED : SHARE_MSG_NEW}\n${link}`;
 }
 function showCopyBox(text) {   // 자동 복사가 막힌 경우: 길게 눌러 복사
   const box = document.createElement("div");
