@@ -132,6 +132,17 @@
   .plist button{border:0;background:none;color:var(--danger);font-size:14px}
   .addplace{display:flex;gap:8px}
   .addplace button{border:0;border-radius:10px;background:var(--primary);color:#fff;padding:0 16px;font:inherit;white-space:nowrap}
+  #sheet{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;z-index:25}
+  #sheet .sbox{background:#fff;width:100%;max-width:520px;border-radius:20px 20px 0 0;padding:20px 18px calc(18px + env(safe-area-inset-bottom));max-height:88vh;overflow:auto}
+  #sheet h3{margin:0 0 10px;font-size:19px}
+  #sheet .sbody{font-size:16px;line-height:1.6;margin-bottom:12px}
+  #sheet .sbody b{color:var(--primary)}
+  #sheet textarea{width:100%;font:inherit;font-size:15px;line-height:1.6;border:1px solid var(--line);border-radius:12px;padding:12px;background:#f7f9f6;resize:none;margin-bottom:12px}
+  #sheet .sbtns{display:flex;gap:8px}
+  #sheet .sbtns button{flex:1;border:0;border-radius:12px;padding:14px;font:inherit;font-weight:700}
+  #sCopy{background:#fee500;color:#191600}
+  #sClose{background:#eef1ec;color:var(--ink)}
+  .summary{width:100%;margin-top:8px;border:0;background:var(--primary-soft);color:var(--primary);border-radius:12px;padding:11px;font:inherit;font-weight:700}
   #toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);
     background:var(--ink);color:#fff;padding:12px 18px;border-radius:12px;font-size:15px;opacity:0;transition:.25s;pointer-events:none;max-width:90%;text-align:center;z-index:20}
   #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
@@ -232,6 +243,14 @@
 </main>
 
 <div id="toast"></div>
+<div id="sheet" hidden>
+  <div class="sbox">
+    <h3 id="sTitle"></h3>
+    <div class="sbody" id="sBody"></div>
+    <textarea id="sText" readonly hidden></textarea>
+    <div class="sbtns"><button id="sCopy" hidden>📋 내용 복사하기</button><button id="sClose">닫기</button></div>
+  </div>
+</div>
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -381,7 +400,8 @@ function gameCard(g, past = false) {
     <div class="row"><span class="lbl" style="color:var(--f)">여</span><div class="chips">${chips(women)}</div></div>
     <div class="fee">${g.closed && n
       ? `코트비 총 ${won(g.totalFee)} → <b>1인당 ${won(perPerson(g.totalFee, n))}</b> <small style="color:var(--sub);white-space:nowrap">(${n}명)</small>`
-      : `코트비 총 <b>${won(g.totalFee)}</b> <div class="paycnt">1인당 금액은 인원 마감 후에 정해져요</div>`}
+      : `코트비 총 <b>${won(g.totalFee)}</b> <small style="color:var(--sub);white-space:nowrap">(${req}인 기준 1인당 ${won(perPerson(g.totalFee, req))})</small>
+         <div class="paycnt">1인 비용은 인원 마감 후에 확정돼요</div>`}
       ${n ? `<div class="paycnt">입금 ${paidN} / ${n}명${manage ? " · 이름을 누르면 입금 확인 표시" : ""}</div>` : ""}</div>
     <div class="bank">💳 ${esc(g.bookerName)} · ${esc(g.bank)} ${esc(g.account)}
       <button data-act="copy" data-text="${esc(`${g.bank} ${g.account}`)}">복사</button></div>
@@ -395,6 +415,7 @@ function gameCard(g, past = false) {
          ${g.closed && !past ? `<div class="note">인원이 마감됐어요. 참석 취소는 게임을 올린 사람에게 말해 주세요.</div>` : ""}`
       : past ? "" : g.closed ? `<button class="join" disabled>인원이 마감됐어요</button>`
       : `<button class="join" data-act="join" data-id="${g.id}">참석하기</button>`}
+    ${g.closed && n ? `<button class="summary" data-act="summary" data-id="${g.id}">📋 마감 내용 보기 · 카톡에 공유</button>` : ""}
     ${manage && !past ? (g.closed
       ? `<button class="closebtn re" data-act="reopen" data-id="${g.id}">마감 풀기</button>`
       : `<button class="closebtn" data-act="close" data-id="${g.id}">🔒 인원 마감하기</button>`) : ""}
@@ -443,7 +464,11 @@ document.addEventListener("click", async e => {
       if (!me.name.trim()) { toast("먼저 위에 이름을 입력해 주세요"); nameInput.focus(); return; }
       b.disabled = true;
       await updateDoc(ref, new FieldPath("attendees", myKey()), { name: me.name.trim(), gender: me.gender, at: Date.now() });
-      toast("참석 체크됐어요 ✅");
+      const req0 = Number(g0 && g0.required) || DEFAULT_MIN, fee0 = Number(g0 && g0.totalFee) || 0;
+      showSheet({
+        title: "참석 체크됐어요 ✅",
+        body: `1인 비용은 <b>인원 마감 후에 확정</b>돼요.<br>${req0}인 마감 시 1인당 <b>${won(perPerson(fee0, req0))}</b>이에요.`
+      });
     } else if (act === "leave") {
       if (!confirm("참석을 취소할까요?")) return;
       b.disabled = true;
@@ -469,7 +494,9 @@ document.addEventListener("click", async e => {
       if (!confirm(`지금 참석자 ${n}명으로 마감할까요?\n코트비는 ${n}명 기준 1인당 ${won(perPerson(g.totalFee, n))}이 돼요.`)) return;
       await updateDoc(ref, new FieldPath("closed"), true);
       await updateDoc(ref, new FieldPath("closedAt"), Date.now());
-      toast("인원을 마감했어요 🔒");
+      showSummary({ ...g, closed: true });
+    } else if (act === "summary") {
+      const g = games.find(x => x.id === b.dataset.id); if (g) showSummary(g);
     } else if (act === "reopen") {
       if (!confirm("마감을 풀고 다시 참석을 받을까요?")) return;
       await updateDoc(ref, new FieldPath("closed"), false);
@@ -493,6 +520,43 @@ document.addEventListener("click", async e => {
     }
   } catch (err) { toast("오류: " + err.message); b.disabled = false; }
 });
+
+/* ----- 팝업 ----- */
+function showSheet({ title, body = "", text = "" }) {
+  $("#sTitle").textContent = title;
+  $("#sBody").innerHTML = body; $("#sBody").hidden = !body;
+  const ta = $("#sText");
+  ta.value = text; ta.hidden = !text; $("#sCopy").hidden = !text;
+  if (text) ta.rows = Math.min(text.split("\n").length + 1, 16);
+  $("#sheet").hidden = false;
+}
+$("#sClose").addEventListener("click", () => $("#sheet").hidden = true);
+$("#sheet").addEventListener("click", e => { if (e.target.id === "sheet") $("#sheet").hidden = true; });
+$("#sCopy").addEventListener("click", async () => {
+  const ta = $("#sText");
+  try { await navigator.clipboard.writeText(ta.value); toast("복사했어요. 카톡방에 붙여넣기 하세요"); }
+  catch { ta.focus(); ta.select(); toast("글을 길게 눌러 복사해 주세요"); }
+});
+// 마감 정산 내용
+function summaryText(g) {
+  const list = attendeesOf(g), n = list.length, each = perPerson(g.totalFee, n || 1);
+  const time = `${fmtTime(g.timeStart)}${g.timeEnd ? "~" + fmtTime(g.timeEnd) : ""}`;
+  const court = `${g.courtType === "indoor" ? " (실내)" : g.courtType === "outdoor" ? " (실외)" : ""}${g.courtNo ? " 코트 " + g.courtNo : ""}`;
+  return [
+    `🎾 인원 마감 안내`,
+    `📅 ${fmtDate(g.date)} ${time}`,
+    `📍 ${g.place}${court}`,
+    `👥 확정 인원 ${n}명 · 1인당 ${won(each)}`,
+    ``,
+    ...list.map(a => `${a.name} ${won(each)} ${a.paid ? "입금" : "미입금"}`),
+    ``,
+    `💳 ${g.bank} ${g.account} (${g.bookerName})`
+  ].join("\n");
+}
+function showSummary(g) {
+  const list = attendeesOf(g), paid = list.filter(a => a.paid).length;
+  showSheet({ title: "🔒 인원이 마감됐어요", body: `입금 ${paid} / ${list.length}명`, text: summaryText(g) });
+}
 
 /* ----- 카톡 공유 ----- */
 // 카톡 공유 문구 (자유롭게 바꾸세요)
